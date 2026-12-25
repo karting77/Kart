@@ -406,4 +406,106 @@ function pack(f,admin){
 async function roomAction(store,db,body,who){
  const u=sessionUser(db,who);
  if(!u)fail(401,'Entre novamente.');
- if(denied(db,u,ident(db,'ip',who.i
+ if(denied(db,u,ident(db,'ip',who.ip),ident(db,'device',who.dev),Date.now()))deny();
+ const id=String(u.id),{action}=body;
+ for(let attempt=0;attempt<8;attempt++){
+  const now=Date.now(),isNew=action==='create';
+  const code=isNew?Array.from({length:6},()=>codeChars[randomInt(codeChars.length)]).join(''):String(body.code||'').trim().toUpperCase();
+  if(!/^[A-Z2-9]{6}$/.test(code))fail(400,'Digite o código da sala.');
+  const key='rooms/'+code;
+  const prior=isNew?null:await store.getWithMetadata(key,{type:'json'});
+  if(!isNew&&!prior?.data)fail(410,'Sala encerrada.');
+  const r=prior?.data||{code,host:id,round:0,starts:0,seed:0,players:[]};
+  r.players=r.players.filter(p=>p.seen>=now-18000&&db.users[p.id]&&!live(db.blocks[p.id],now));
+  let p=r.players.find(p=>p.id===id);
+  if(action==='leave'){
+   if(!p)return {left:true};
+   r.players=r.players.filter(p=>p.id!==id)
+  }else{
+   if(action==='join'&&!r.players.length)fail(410,'Sala encerrada.');
+   if(!p){
+    if(!isNew&&action!=='join')fail(410,'Você saiu da sala.');
+    if(r.starts||r.players.length>=6)fail(409,'Sala cheia ou em jogo.');
+    p={id,seen:now,seq:0,frame:null,done:false};r.players.push(p)
+   }
+   if(action==='sync'&&body.frame&&body.round===r.round&&Number.isSafeInteger(body.seq)&&body.seq<=p.seq&&now-p.seen<3000){
+     const {players,...room}=r;return {room,players:players.map(q=>({...view(db.users[q.id]),seen:q.seen,frame:q.frame,done:q.done}))}
+    }
+    p.seen=now
+  }
+  if(!r.players.some(p=>p.id===r.host))r.host=r.players[0]?.id||'';
+  if(action==='start'){
+   if(id!==r.host||r.starts||r.players.length<2||r.round!==body.round)fail(409,'Aguarde o líder e pelo menos dois jogadores.');
+   r.winner='';r.starts=now+3200;r.seed=randomInt(4294967296);r.round++;
+   for(const seat of r.players)Object.assign(seat,{seq:0,frame:null,done:false});
+  }
+  if(action==='sync'&&r.starts&&body.round===r.round&&body.frame&&!p.done&&Number.isSafeInteger(body.seq)&&body.seq>p.seq){
+   p.frame=pack(body.frame,!!roleOf(db,u));p.seq=body.seq;p.done=!!p.frame.out
+  }
+  if(r.starts&&r.players.filter(p=>!p.done).length<2){
+   const last=r.players.find(p=>!p.done);r.winner=last?.id||'';
+   r.starts=0;for(const seat of r.players)seat.done=true
+  }
+  const saved=await store.setJSON(key,r,prior?{onlyIfMatch:prior.etag}:{onlyIfNew:true});
+  if(!saved.modified){await new Promise(r=>setTimeout(r,randomInt(8,34)));continue}
+  if(action==='leave')return {left:true};
+  const {players,...room}=r;
+  return {room,players:players.map(s=>({...view(db.users[s.id]),seen:s.seen,frame:s.frame,done:s.done}))}
+ }
+ fail(503,'Sala ocupada. Tente de novo.')
+}
+export default async (req,context)=>{
+ const cookies=[];
+ const send=(data,status=200,write=true)=>{
+  const h=new Headers({'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
+  if(write)for(const [k,v,age] of cookies)h.append('Set-Cookie',k+'='+v+'; Path=/; Max-Age='+age+'; HttpOnly; Secure; SameSite=Strict');
+  return new Response(JSON.stringify({...data,now:Date.now()}),{status,headers:h})
+ };
+ try{
+  if(req.method!=='POST')fail(405,'Use POST.');
+  if(req.headers.get('x-tumble')!=='11'||req.headers.get('sec-fetch-site')==='cross-site')fail(403,'Origem inválida.');
+  const text=await req.text();if(text.length>15000)fail(413,'Pedido muito grande.');
+  let body;try{body=JSON.parse(text)}catch{fail(400,'Pedido inválido.')}
+  if(!body||typeof body.action!=='string')fail(400,'Ação inválida.');
+  const jar=Object.fromEntries((req.headers.get('cookie')||'').split(/;\s*/).map(c=>c.split('=')));
+  const dev=/^[a-f0-9]{32}$/.test(jar.dev)?jar.dev:hex(16);
+  if(dev!==jar.dev)cookies.push(['dev',dev,63072000]);
+  const who={ip:isIP(context?.ip||'')?context.ip:'',dev,token:/^[a-f0-9]{64}$/.test(jar.sid)?sha(jar.sid):''};
+  const store=getStore({name:'tumble-v2',consistency:'strong'});
+  const base=cookies.length;
+  let groupReply;
+  for(let i=0;i<12;i++){
+   cookies.length=base;
+   const old=await store.getWithMetadata('db',{type:'json'});
+   const db=old?.data||initial();prepare(db);
+   let out;
+   if(['create','join','start','sync','leave'].includes(body.action)){
+    const player=sessionUser(db,who);
+    if(!player)fail(401,'Entre na sua conta.');
+    if(body.action!=='leave'){
+     const id=String(player.id),c=db.cup;
+     if(registered(c,id))fail(409,'Saia do torneio para jogar em grupo.');
+     if(body.action==='sync'||body.action==='start'){
+      if(player.group!==body.code)fail(410,'Entre novamente na sala.');
+      return send(await roomAction(store,db,body,who))
+     }
+    }
+    if(!groupReply)groupReply=await roomAction(store,db,body,who);
+    if(groupReply.left){if(player.group===body.code)delete player.group}
+    else{player.group=groupReply.room.code;delete player.solo}
+    out=groupReply
+   }else{
+    const check=body.action==='cupStatus'&&old?.data?.indexSecret,prior=check&&JSON.stringify(db.cup);
+    out=await run(db,body,who,cookies,store);
+    if(check&&JSON.stringify(db.cup)===prior)return send(out)
+   }
+   const w=await store.setJSON('db',db,old?{onlyIfMatch:old.etag}:{onlyIfNew:true});
+   if(w.modified)return send(out,out.status||200);
+   await new Promise(r=>setTimeout(r,randomInt(4,18)*(i+1)))
+  }
+  fail(503,'Servidor ocupado. Tente novamente.')
+ }catch(e){
+  if(e.expose)return send({error:e.message,code:e.code},e.status,false);
+  return send({error:'O servidor não conseguiu concluir o pedido. Tente novamente.'},500,false)
+ }
+};
