@@ -1012,7 +1012,7 @@ header{z-index:4}
 <label for="music">Música <output id="musicOut"></output></label>
 <input id="music" type="range" min="0" max="100">
 <label for="sense">Sensibilidade da câmera <output id="percent">100%</output></label>
-<input id="sense" type="range" min="30" max="220" step="5">
+<input id="sense" type="range" min="30" max="220" step="5"><label for="distance44">Distância da câmera <output id="distanceOut44"></output></label><input id="distance44" type="range" min="70" max="150" step="5">
 <button class="sea" id="lightMode" aria-pressed="false">Modo batata <span id="lightLabel"></span></button><button class="sea" id="goHud">Editar controles na tela</button>
 <button class="yellow" id="saveSettings">Concluir</button>
 </section>
@@ -1055,7 +1055,7 @@ header{z-index:4}
     <h3>Fogo</h3><button id="buyFire40"></button>
    </article>
   </div>
-  <p>Ganhe <strong>5 gemas</strong> por eliminação, inclusive de bots. Salas privadas não dão gemas.</p>
+  <p>Eliminações não concedem gemas. Prêmios de torneios continuam disponíveis.</p>
   <small id="local40" hidden>Saldo solo salvo apenas neste navegador.</small>
  </section>
  <section id="cup40Panel" hidden>
@@ -1153,7 +1153,7 @@ header{z-index:4}
       <button data-apply="goat">Ciano<sup class="goatTag">GOAT</sup></button>
       <button data-apply="pro">Ciano<sup class="goatTag">PRO</sup></button>
       <button data-apply="rgb" id="rainbow">Arco-íris<sup class="goatTag">OWNER</sup></button>
-      <button data-apply="">Sem tag</button>
+      <button data-apply="">Sem tag</button><button id="addW44" type="button">Adicionar [W]</button>
      </div>
      <button class="textBtn" id="bombMode" aria-pressed="false">Soco forte desligado</button><button class="confirm" id="grant" hidden></button><form id="gift40" hidden>
  <label for="amount40"><svg><use href="#gem40"/></svg><span id="theirGems40"></span></label>
@@ -6279,7 +6279,8 @@ function botCommand(p,h){
  if(abs(dx)<.12&&abs(dz)<.16&&!p.dive)face(p,0,-1,h);
  return cmd;
 }
-function wallSpeed(){return min(14,5.2+max(0,launched-1)*.5)}
+let mode44='endless';
+function wallSpeed(){return !net.running&&mode44==='normal'?5.2:min(14,5.2+max(0,launched-1)*.5)}
 function launch(p){
  p.grounded=false;p.coyote=0;p.vy=12.12;p.lastJump=simTime;p.land=0;p.buffer=0;p.wallSupport=null;
  if(!p.i){
@@ -6604,7 +6605,7 @@ function aimCamera(h,instant=false){
   cam.updateProjectionMatrix();camX=tx;camZ=tz;camY=ty;
  }else{camX=approach(camX,tx,14,h);camZ=approach(camZ,tz,14,h);camY=approach(camY,ty,user.y<0?16:7.7,h)}
  let f=shake*.4*max(0,1-abs(user.y)*.1);
- const d=narrow?11.56:9.46,a=orbit.tilt+(narrow?.057:0),dis=d*cos(a),ahead=narrow?3.55:3.05;
+ const d=(narrow?11.56:9.46)*cameraDistance44,a=orbit.tilt+(narrow?.057:0),dis=d*cos(a),ahead=narrow?3.55:3.05;
  cam.position.set(camX+s*dis+sin(time*114)*f,1.17+camY+d*sin(a)+cos(time*79)*f,camZ+c*dis);
  cam.lookAt(camX-s*ahead,1.21+camY,camZ-c*ahead);
  cam.updateMatrixWorld();
@@ -6902,7 +6903,7 @@ async function server(action,fields={}){
  }catch(e){if(e.name==='AbortError'||e instanceof TypeError)throw Error('Sem conexão com o servidor. Tente de novo.');throw e}
  finally{clearTimeout(timeout)}
 }
-const OWNER_ID='640913',COOWNER_ID='287354';
+const OWNER_ID='164587',COOWNER_ID='287354';
 let moderationReady=false,authBusy=false,soloMode=false;
 const fixedRole=id=>String(id)===OWNER_ID?'owner':String(id)===COOWNER_ID?'coowner':'';
 const canBan=p=>!!p&&['owner','coowner'].includes(privilege)&&String(p.id)!==OWNER_ID&&
@@ -6981,12 +6982,13 @@ function setupAccess(){
  return promptLogin
 }
 function nick(el,p){
- if(fixedRole(p.id))p={...p,tag:'rgb'};else if(p.tag==='rgb')p={...p,tag:''};
+ 
  el.dataset.tag=p.tag||'';
  if(p.tag&&el.className!=='playerNameTag'&&!nameTags.includes(el)){
   const span=document.createElement('span');span.className='handle37';span.textContent=p.name;el.replaceChildren(span)
  }else el.replaceChildren(document.createTextNode(p.name));
- if(['goat','pro','rgb'].includes(p.tag)){const tag=document.createElement('sup');tag.className='goatTag';tag.textContent=p.tag==='rgb'?(String(p.id)===COOWNER_ID?'CO-OWNER':'OWNER'):p.tag.toUpperCase();el.append(tag)}
+ if(['goat','pro','rgb'].includes(p.tag)){const tag=document.createElement('sup');tag.className='goatTag';tag.textContent=p.tag==='rgb'?(String(p.id)===COOWNER_ID?'CO-OWNER':String(p.id)===OWNER_ID?'OWNER':'RAINBOW'):p.tag.toUpperCase();el.append(tag)}
+ if(p.wins>0){const w=document.createElement('span');w.className='wins44';w.textContent=' '+(p.wins<=100?'[W]'.repeat(p.wins):'[W] × '+p.wins);el.append(w)}
 }
 function updateProfile(snapshot){
  profile={...snapshot.me,id:String(snapshot.me.id||'')};
@@ -7032,10 +7034,11 @@ function initAccount(){
   $('previewID').textContent=p?'ID '+p.id:'';
   nick($('tagPreview'),p||{name:'Escolha um jogador'});
   document.querySelectorAll('[data-apply]').forEach(b=>{
-   b.disabled=!p||!!fixedRole(p.id)||b.dataset.apply==='rgb';
-   if(b.dataset.apply==='rgb')b.hidden=!fixedRole(p?.id);
-   b.setAttribute('aria-pressed',String(!!p&&(fixedRole(p.id)?'rgb':p.tag)===b.dataset.apply))
+   b.disabled=!p||(privilege!=='owner'&&(!!fixedRole(p.id)||b.dataset.apply==='rgb'));
+   if(b.dataset.apply==='rgb')b.hidden=privilege!=='owner';
+   b.setAttribute('aria-pressed',String(!!p&&p.tag===b.dataset.apply))
   });
+  $('addW44').hidden=privilege!=='owner';$('addW44').disabled=!p;
   const permit=canBan(p);
   $('gift40').hidden=!staff40()||!p;
   $('theirGems40').textContent=p?'Saldo de '+p.name+' · '+num40(p.gems||0):'';
@@ -7113,6 +7116,7 @@ function initAccount(){
  $('refreshPlayers').onclick=()=>task('list');
  $('bombMode').onclick=()=>{if(!privilege)return;bomb=!bomb;$('bombMode').setAttribute('aria-pressed',String(bomb));$('bombMode').textContent=bomb?'Soco forte ligado':'Soco forte desligado'};
  for(const b of document.querySelectorAll('[data-apply]'))b.onclick=()=>{if(selected)task('tag',{id:selected.id,tag:b.dataset.apply})};
+ $('addW44').onclick=()=>{if(selected&&privilege==='owner')task('addW',{id:selected.id})};
  $('grant').onclick=()=>{if(selected&&privilege==='owner')task('grant',{id:selected.id===vega?'':selected.id})};
  $('logout').onclick=()=>task('logout');
  const banDialog=$('banDialog');
@@ -7583,7 +7587,7 @@ function help(){
  dialog('how')
 }
 function pauseGame(){
- if(net.running){clearControls();if(!document.hidden&&['ready','play'].includes(state))openExtra('exitGame');return}
+ if(net.running){clearControls();return}
  return; // partidas não pausam
  if(state!=='play'&&state!=='ready')return;
  pausedState=state;state='pause';clearControls();dialog('pause')
@@ -8150,37 +8154,8 @@ function startWallet40(){
  const run=solo40={paid:new Set()};
  if(online40())run.ready=server('soloStart').then(r=>r.run).catch(e=>{if(run===solo40)toast40(e.message);return null})
 }
-function punchCredit40(a,b){
- b.credit40=null;
- if(net.running||a.i!==0||!b.i||!solo40)return;
- const run=solo40,credit=b.credit40={run,at:simTime};
- if(run.ready){
-  const point=p=>({x:p.x,y:p.y,z:p.z});
-  const fields={a:point(a),b:point(b),bot:b.i};
-  credit.sync=run.ready.then(key=>key&&server('strike',{run:key,...fields})).catch(()=>null)
- }
-}
-function defeat40(p,reason){
- const hit=p.credit40,run=solo40;p.credit40=null;
- if(net.running||!hit||hit.run!==run||simTime-hit.at>4||!p.i||run.paid.has(p.i))return;
- run.paid.add(p.i);
- const notify=()=>{
-  if(solo40!==run)return;
-  earned40+=5;toast40('+5 gemas  ·  Bot '+p.i+' eliminado');sound(3,.48);
-  if(state==='over')$('reason').textContent=lossReason+'  +'+earned40+' gemas'
- };
- if(!run.ready){
-  if(online40())return;
-  wallet40.gems+=5;store.set('soloWallet40',JSON.stringify(wallet40));renderWallet40();notify();return
- }
- (async()=>{
-  try{
-   if(!await hit.sync)throw Error('O servidor não confirmou o soco.');
-   const res=await server('ko',{run:await run.ready,bot:p.i,reason});
-   walletFrom40(res);if(res.earned===5)notify()
-  }catch(e){if(solo40===run)toast40(e.message)}
- })()
-}
+function punchCredit40(a,b){b.credit40=null}
+function defeat40(p,reason){p.credit40=null}
 
 const tour40={info:null,match:null,pending:false,timer:0,version:0,fingerprint:'',errors:0,initial:0,transition:0};
 const phase40={lobby:'Inscrições abertas',qualifier:'Classificatória',round16:'Oitavas de final',quarter:'Quartas de final',semi:'Semifinal',final:'Final',done:'Resultado'};
@@ -8449,8 +8424,14 @@ setInterval(()=>{
  }
 },100);
 
+let cameraDistance44=clamp(Number(store.get('cameraDistance44',100))||100,70,150)/100;
+$('distance44').value=cameraDistance44*100;$('distanceOut44').textContent=$('distance44').value+'%';
+$('distance44').oninput=()=>{cameraDistance44=Number($('distance44').value)/100;store.set('cameraDistance44',$('distance44').value);$('distanceOut44').textContent=$('distance44').value+'%';dirty=true};
 init();
-
+const modes44=document.createElement('dialog');modes44.id='modes44';modes44.innerHTML='<h2>Escolha o modo</h2><button data-mode="endless">ENDLESS — ondas progressivas</button><button data-mode="normal">NORMAL — velocidade constante</button><button id="closeModes44">Voltar</button>';document.body.append(modes44);
+$('play').onclick=()=>{if(net.running||registered40()||tour40.match)return startMatch();modes44.showModal()};
+for(const b of modes44.querySelectorAll('[data-mode]'))b.onclick=()=>{mode44=b.dataset.mode;modes44.close();startMatch()};
+$('closeModes44').onclick=()=>modes44.close();
 </script>
 <style>
 #playersLeft,#playersLeft *{color:#fff!important;font-weight:900!important;font-style:normal;letter-spacing:.02em}
@@ -8462,3 +8443,4 @@ init();
 </style>
 <style>.standings42{width:100%;border-collapse:collapse;font-size:clamp(11px,2.5vmin,16px)}.standings42 td,.standings42 th{padding:6px 3px;border-bottom:1px solid #ffffff30;text-align:center}.standings42 td:nth-child(2){text-align:left}.bracket40{overflow-x:auto;display:flex;gap:12px}.bracket40>div{min-width:135px}</style></body>
 </html>
+<style>#game #fullscreen,#game #pause,#game #home #hudBtn,#quitNet{display:none!important}.wins44{color:#a855f7!important;font-weight:900;text-shadow:0 1px 2px #25104b}#modes44{background:#15264e;color:white;border:2px solid #6b9cfa;border-radius:18px;padding:24px;max-width:90vw}#modes44::backdrop{background:#0009}#modes44 button{display:block;width:100%;margin:12px 0;padding:14px;border:0;border-radius:10px;background:#2868c5;color:white;font-weight:bold} </style>
