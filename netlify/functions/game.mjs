@@ -52,7 +52,7 @@ function allowed(actor,role,target){
 const sessionUser=(db,who)=>who.token&&(db.expiry[who.token]||Infinity)>Date.now()?db.users[db.sessions[who.token]]:null;
 // Economia. O cliente nunca escolhe o valor de uma eliminação.
 const prices={normal:0,water:350,fire:600};
-const skinPrices=[0,100,100,150,150,200,250,300];
+const skinPrices=[0,100,100,150,150,200,250,300,450];
 const skinsOf=u=>[...new Set([0,u.skin||0,...(Array.isArray(u.skins)?u.skins:[])])];
 const gemCount=u=>Number.isSafeInteger(u.gems)&&u.gems>=0?u.gems:0;
 function inventory(u){
