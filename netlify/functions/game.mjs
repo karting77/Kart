@@ -4,14 +4,14 @@ import {isIP} from 'node:net';
 import {promisify} from 'node:util';
 export const config={path:'/api/game'};
 
-const OWNER_ID='640913',COOWNER_ID='287354';
+const OWNER_ID='164587',COOWNER_ID='287354';
 const day=86400000, hashPass=promisify(scrypt);
 const hex=n=>randomBytes(n).toString('hex');
 const sha=s=>createHash('sha256').update(s).digest('hex');
 const fail=(status,message,code='')=>{throw Object.assign(new Error(message),{status,code,expose:true})};
 const fixedRole=id=>String(id)===OWNER_ID?'owner':String(id)===COOWNER_ID?'coowner':'';
 const roleOf=(db,x)=>fixedRole(x.id)||(String(db.helper)===String(x.id)?'vega':'');
-const view=x=>({id:String(x.id),name:x.name,tag:fixedRole(x.id)?'rgb':x.tag==='rgb'?'':x.tag||'',skin:x.skin||0,best:x.best||0,glove:inventory(x).glove,badge:fixedRole(x.id)==="coowner"?"CO-OWNER":fixedRole(x.id)?"OWNER":""});
+const view=x=>({id:String(x.id),name:x.name,tag:x.tagOverride??(fixedRole(x.id)?'rgb':x.tag||''),wins:x.wins||0,skin:x.skin||0,best:x.best||0,glove:inventory(x).glove,badge:fixedRole(x.id)==="coowner"?"CO-OWNER":fixedRole(x.id)?"OWNER":""});
 const initial=()=>({users:{},sessions:{},bans:{ips:[],devs:[]},tries:{},helper:''});
 const members=db=>Object.values(db.users);
 const normalize=s=>String(s??'').normalize('NFC').trim().replace(/ +/g,' ');
@@ -85,7 +85,7 @@ function scoreSolo(u,body,now){
   run.last=now;run.hits[b]=now;return 0
  }
  if(!run.hits[b]||now-run.hits[b]>5200||!['laser','void'].includes(body.reason))fail(409,'Eliminação sem soco recente.');
- run.dead.push(b);credit(u,5);return 5
+ run.dead.push(b);return 0
 }
 
 // Um torneio público por vez. Os IDs iniciados em zero pertencem somente aos bots.
@@ -115,7 +115,7 @@ function eliminate(db,m,id,now,ko){
  if(!ko||!s.hit||now-s.hit.at>4200)return;
  const killer=s.hit.from;
  m.seats[killer].ko++;
- if(human(killer)&&db.users[killer])credit(db.users[killer],5)
+ // Eliminações não concedem gemas.
 }
 function advance(db,c,now){
  if(!c||c.stage==='lobby'||c.stage==='done')return;
@@ -376,9 +376,13 @@ async function run(db,body,who,cookies,store){
    x.seen=0;revoke(db,id)
   }
  }else if(action==='tag'){
-  if(fixedRole(id))fail(403,'As tags OWNER e CO-OWNER são fixas.');
-  if(!['','red','goat','pro'].includes(body.tag))fail(400,'Tag inválida.');
-  x.tag=body.tag
+  if(role!=='owner'&&(fixedRole(id)||body.tag==='rgb'))fail(403,'Somente o OWNER pode alterar esta tag.');
+  if(!['','red','goat','pro','rgb'].includes(body.tag))fail(400,'Tag inválida.');
+  x.tagOverride=body.tag;x.tag=body.tag
+ }else if(action==='addW'){
+  if(role!=='owner')fail(403,'Somente o OWNER pode adicionar W.');
+  if(!Number.isSafeInteger(x.wins||0)||(x.wins||0)>=Number.MAX_SAFE_INTEGER)fail(400,'Limite atingido.');
+  x.wins=(x.wins||0)+1
  }else if(action==='grant'){
   if(role!=='owner'||fixedRole(id)||live(db.blocks[id],now)||x.name.trim().toLowerCase()!=='vega')fail(403,'Sem permissão para conceder este acesso.');
   db.helper=id
